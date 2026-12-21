@@ -1,0 +1,15 @@
+codigo_ean;nome;categoria;descricao;unidade;validade_dias;temp_min;temp_max;conservacao
+5602640478901;Mirtilo do Fundão (125 g);Fruta;Mirtilo fresco em cuvete de 125 g;emb;14;0.00;4.00;Refrigerado, 0 a 4 °C
+5606950388417;Cereja do Fundão IGP;Fruta;Cereja fresca a granel, calibre 28+;kg;10;0.00;4.00;Refrigerado, 0 a 4 °C
+5607141152756;Queijo Serra da Estrela DOP (Seia);Lacticínios;Queijo de ovelha amanteigado, peça de cerca de 1 kg;un;60;2.00;8.00;Refrigerado, 2 a 8 °C
+5602941231502;Presunto de Beja;Charcutaria;Presunto curado de porco alentejano, ao corte;kg;365;0.00;20.00;Local fresco e seco, até 20 °C
+5606488940231;Posta Mirandesa DOP;Carne;Posta de novilho de raça Mirandesa, embalada em vácuo;kg;6;0.00;4.00;Refrigerado, 0 a 4 °C
+7036844084084;Salmão da Noruega (viveiro);Peixe;Salmão fresco inteiro, de aquacultura;kg;7;0.00;2.00;Refrigerado em gelo, 0 a 2 °C
+5602018548052;Robalo da Costa Vicentina (viveiro);Peixe;Robalo fresco inteiro, de aquacultura;kg;7;0.00;2.00;Refrigerado em gelo, 0 a 2 °C
+5603043835629;Dourada de Viana do Castelo (aquacultura);Peixe;Dourada fresca inteira, de aquacultura;kg;7;0.00;2.00;Refrigerado em gelo, 0 a 2 °C
+5607878942248;Truta de Manteigas;Peixe;Truta arco-íris fresca, eviscerada;kg;6;0.00;2.00;Refrigerado em gelo, 0 a 2 °C
+5602670851804;Bacalhau da Noruega (graúdo);Peixe;Bacalhau seco e salgado, cura tradicional;kg;365;0.00;20.00;Local fresco e seco, até 20 °C
+7891043302410;Picanha do Brasil (congelada);Carne;Picanha de bovino, congelada e embalada em vácuo;kg;540;-25.00;-18.00;Congelado, −25 a −18 °C
+5601492901698;Soja em grão do Brasil (1 kg);Mercearia;Soja amarela em grão, saco de 1 kg;un;365;5.00;25.00;Local fresco e seco
+8462374262026;Alface romana da Andaluzia;Hortícolas;Alface romana fresca, unidade;un;7;1.00;5.00;Refrigerado, 1 a 5 °C
+5607079711346;Líchias de Madagáscar (500 g);Fruta;Líchias frescas em cuvete de 500 g;un;21;1.00;5.00;Refrigerado, 1 a 5 °C

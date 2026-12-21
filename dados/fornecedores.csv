@@ -1,0 +1,29 @@
+gln;id_fiscal;nome;tipo;pais;morada;cidade
+5603045499874;510939759;Frutas da Gardunha, Lda.;Produtor;PT;Estrada da Gardunha, 12;Fundão
+5606802351842;511709145;Queijaria Encosta da Estrela, Lda.;Produtor;PT;Rua do Mondego, 45;Seia
+5604113960579;512398011;Salsicharia Planície de Beja, Lda.;Transformador;PT;Zona Industrial, lote 8;Beja
+5600617871458;513421106;Criadores do Planalto Mirandês, CRL;Produtor;PT;Largo da Feira, 3;Miranda do Douro
+5603026207467;514997052;Matadouro Terra Fria, S.A.;Transformador;PT;Estrada Nacional 218;Miranda do Douro
+5608581427787;515973483;Aquicultura Costa Vicentina, Lda.;Produtor;PT;Sítio da Carrapateira;Aljezur
+5608047999667;516746529;Aquacultura Foz do Lima, Lda.;Produtor;PT;Doca Comercial, armazém 4;Viana do Castelo
+5602537642965;517214237;Truticultura da Estrela, Lda.;Produtor;PT;Vale do Zêzere;Manteigas
+5602487119371;518541959;Secagem Gafanha, Lda.;Transformador;PT;Rua da Seca, 21;Ílhavo
+5605782299427;519186966;Grãos do Tejo, Lda.;Transformador;PT;Parque Industrial, pavilhão 6;Vila Franca de Xira
+5609382078222;520413946;Frutas do Índico Importação, Lda.;Distribuidor;PT;MARL, pavilhão C;Loures
+5606135374426;521251249;TransFrio Ibérica, Lda.;Transportadora;PT;Rua dos Camionistas, 7;Pombal
+5606628898903;522923860;Transportes Serra da Estrela, Lda.;Transportadora;PT;Zona Industrial do Tortosendo;Covilhã
+5601967985024;523140479;Linha Atlântica de Contentores, S.A.;Transportadora;PT;Avenida Infante D. Henrique, 300;Lisboa
+5608310505236;524434921;Logística Alimentar Centro, S.A.;Distribuidor;PT;Parque Logístico de Pombal;Pombal
+5609524929894;525178406;Supermercados Rede Lusa Lisboa, Lda.;Loja;PT;Avenida da Igreja, 50;Lisboa
+5607088435424;526506415;Supermercados Rede Lusa Coimbra, Lda.;Loja;PT;Rua General Humberto Delgado, 210;Coimbra
+5605435732752;527816574;Supermercados Rede Lusa Covilhã, Lda.;Loja;PT;Avenida 25 de Abril, 18;Covilhã
+5604943302686;528862383;Supermercados Rede Lusa Viseu, Lda.;Loja;PT;Rua do Comércio, 88;Viseu
+5601449115413;529432854;Supermercados Rede Lusa Aveiro, Lda.;Loja;PT;Rua de São Bernardo, 15;Aveiro
+7023113377343;912345688;Pescas do Norte AS;Produtor;NO;Havnegata 12;Ålesund
+7061873340962;923456716;Ålesund Saltfisk AS;Transformador;NO;Kaiveien 4;Ålesund
+7010587286318;934567129;Fjordlaks Havbruk AS;Produtor;NO;Fillan næringspark 2;Hitra
+7095262556818;945671238;Nordlys Frakt AS;Transportadora;NO;Terminalveien 9;Trondheim
+7897813586677;12.345.678/0001-95;Frigorífico Pampa Ltda.;Produtor;BR;Rodovia BR-163, km 470;Campo Grande
+7894317736546;23.456.789/0001-95;Cooperativa Agrícola do Cerrado;Produtor;BR;Avenida Presidente Vargas, 1200;Rio Verde
+8471678673506;B04123458;Hortalizas del Poniente S.L.;Produtor;ES;Carretera de Almerimar, km 3;El Ejido
+3007735517732;4000123456;Litchi Tamatave SARL;Produtor;MG;Route d’Ivoloina, BP 210;Toamasina

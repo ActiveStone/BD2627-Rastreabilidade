@@ -1,0 +1,9 @@
+codigo_lote;ordem;tipo_evento;data_hora;gln_entidade;localizacao;latitude;longitude;temperatura;documento_tipo;documento_ref;ordem_corrigida;observacoes
+XXX-NAO-2026-999;1;Producao;2026-11-01T08:00:00;5603045499874;Central fruteira, Fundão;40.1405;-7.5013;;;;;
+MIR-FUN-2026-007;99;Teletransporte;2026-07-20T10:00:00;5603045499874;Central fruteira, Fundão;40.1405;-7.5013;2.00;;;;
+CER-FUN-2026-012;99;Armazenamento;2026-13-45T25:61:00;5603045499874;Central fruteira, Fundão;40.1405;-7.5013;2.00;;;;
+TRU-MAN-2026-004;99;Armazenamento;2026-11-08T10:00:00;5603045499874;Posto aquícola, Manteigas;40.4026;-7.5383;frio;;;;
+DOU-VIA-2026-011;99;Transporte;2026-11-08T10:00:00;5609999999999;Aquacultura, Viana do Castelo;41.6932;-8.8329;1.00;;;;
+ROB-CVI-2026-005;99;Armazenamento;2026-10-01T10:00:00;5603045499874;Aquicultura, Aljezur;37.3190;-8.8033;1.00;;;;
+SAL-NOR-2026-014;99;Armazenamento;2026-11-08T10:00:00;5603045499874;Viveiro e fábrica, Hitra (NO);123.0000;8.8000;1.00;;;;
+POS-MIR-2026-009;99;Correcao;2026-11-20T10:00:00;5603045499874;Matadouro, Miranda do Douro;41.4960;-6.2738;;;;;
