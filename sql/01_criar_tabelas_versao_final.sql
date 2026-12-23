@@ -1,5 +1,17 @@
+USE master;
+GO
+
+-- Recriar a base de dados de raiz de forma segura (RNF06 - Reprodutibilidade)
+IF DB_ID('RastreabilidadeBD') IS NOT NULL
+BEGIN
+    ALTER DATABASE RastreabilidadeBD SET SINGLE_USER WITH ROLLBACK IMMEDIATE;
+    DROP DATABASE RastreabilidadeBD;
+END;
+GO
+
 CREATE DATABASE RastreabilidadeBD;
 GO
+
 USE RastreabilidadeBD;
 GO
 
@@ -126,6 +138,8 @@ CREATE TABLE EVENTO
     tipo_evento VARCHAR(30) NOT NULL,
     data_hora DATETIME2 NOT NULL DEFAULT SYSDATETIME(),
     localizacao NVARCHAR(150) NOT NULL,
+    origem NVARCHAR(150) NULL,
+    destino NVARCHAR(150) NULL,
     latitude DECIMAL(9,6) NULL,
     longitude DECIMAL(9,6) NULL,
     temperatura DECIMAL(5,2) NULL,

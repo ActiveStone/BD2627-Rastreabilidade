@@ -1,6 +1,7 @@
 import csv
 import os
-from db_config import get_connection
+from datetime import datetime
+from db_config import get_connection, hash_password, hash_bytes
 
 PASTA_DADOS = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "dados")
 
@@ -25,7 +26,7 @@ def limpar(v):
 
 def to_int(v):
     s = limpar(v)
-    return int(float(s)) if s is not None else None
+    return int(float(s.replace(",", "."))) if s is not None else None
 
 
 def to_float(v):
@@ -60,6 +61,91 @@ def carregar_mapas(cur):
         mapas["lote_codigo"][str(cod).strip()] = lid
 
     return mapas
+
+
+def povoar_utilizadores_iniciais(cur):
+    """Cria >= 10 utilizadores iniciais (RNF06) com passwords SHA-256 (password: '1234')."""
+    pw_hash = hash_password("1234")
+
+    cur.execute("SELECT TOP 5 id_empresa FROM dbo.EMPRESA ORDER BY id_empresa")
+    empresas_ids = [r[0] for r in cur.fetchall()]
+
+    cur.execute("SELECT id_loja, codigo_interno FROM dbo.LOJA ORDER BY id_loja")
+    lojas = cur.fetchall()
+
+    utilizadores = [
+        ("admin", pw_hash, "administrador", 1, None, None),
+        ("auditor", pw_hash, "administrador", 1, None, None),
+        ("consumidor", pw_hash, "consumidor", 1, None, None),
+        ("maria_c", pw_hash, "consumidor", 0, None, None),
+    ]
+
+    for idx, emp_id in enumerate(empresas_ids, start=1):
+        utilizadores.append((f"operador{idx}", pw_hash, "operador", 1, emp_id, None))
+
+    for lj_id, cod in lojas:
+        slug = cod.lower().replace("-", "_")
+        utilizadores.append((f"gestor_{slug}", pw_hash, "gestor_loja", 1, None, lj_id))
+
+    ins = 0
+    for u in utilizadores:
+        cur.execute("SELECT 1 FROM dbo.UTILIZADOR WHERE username = ?", (u[0],))
+        if not cur.fetchone():
+            cur.execute(
+                """
+                INSERT INTO dbo.UTILIZADOR
+                    (username, password_hash, perfil, notificacoes_ativas, id_empresa, id_loja)
+                VALUES (?, ?, ?, ?, ?, ?)
+                """,
+                u,
+            )
+            ins += 1
+    return ins
+
+
+def povoar_documentos_iniciais(cur):
+    """Cria >= 12 documentos associados a eventos reais (RNF06)."""
+    cur.execute("SELECT COUNT(*) FROM dbo.DOCUMENTO")
+    if cur.fetchone()[0] >= 12:
+        return 0
+
+    cur.execute("""
+        SELECT TOP 15 e.id_evento, e.tipo_evento, CAST(e.data_hora AS DATE),
+               COALESCE(em.nome, lj.cidade, N'Entidade Certificadora')
+        FROM dbo.EVENTO e
+        LEFT JOIN dbo.EMPRESA em ON em.id_empresa = e.id_empresa
+        LEFT JOIN dbo.LOJA lj ON lj.id_loja = e.id_loja
+        ORDER BY e.id_evento ASC
+    """)
+    eventos = cur.fetchall()
+
+    mapa_tipo_doc = {
+        "Captura": "CC",
+        "Producao": "CERT",
+        "Transformacao": "ANL",
+        "Transporte": "CMR",
+        "Expedicao": "GR",
+        "Recepcao": "DSCE",
+        "Embalamento": "CS",
+        "Armazenamento": "CF",
+        "Recolha": "RASFF",
+    }
+
+    ins = 0
+    for idx, (id_ev, tipo_ev, data_ev, entidade) in enumerate(eventos[:12], start=1):
+        tipo_doc = mapa_tipo_doc.get(tipo_ev, "GR")
+        ref = f"{tipo_doc}-2026-{idx:04d}"
+        h = hash_bytes(f"{ref}|{id_ev}|{entidade}".encode("utf-8"))
+        cur.execute(
+            """
+            INSERT INTO dbo.DOCUMENTO
+                (id_evento, tipo_documento, referencia, data_emissao, entidade_emissora, hash_ficheiro)
+            VALUES (?, ?, ?, ?, ?, ?)
+            """,
+            (id_ev, tipo_doc, ref, data_ev, entidade, h),
+        )
+        ins += 1
+    return ins
 
 
 def importar_tudo():
@@ -127,9 +213,14 @@ def importar_tudo():
         conn.commit()
         print(f"[OK] LOJA: {ins} inseridos, {err} erros.")
 
+        # 4. UTILIZADORES INICIAIS (>= 10 registos, RNF06)
+        ins_users = povoar_utilizadores_iniciais(cur)
+        conn.commit()
+        print(f"[OK] UTILIZADOR: {ins_users} inseridos (password padrão: 1234).")
+
         mapas = carregar_mapas(cur)
 
-        # 4. CERTIFICACAO
+        # 5. CERTIFICACAO
         ins, err = 0, 0
         for i, c in enumerate(ler_csv("certificacoes.csv"), start=2):
             try:
@@ -149,7 +240,7 @@ def importar_tudo():
         conn.commit()
         print(f"[OK] CERTIFICACAO: {ins} inseridos, {err} erros.")
 
-        # 5. LOTE
+        # 6. LOTE (usa to_float para preservar casas decimais de DECIMAL(10,3))
         ins, err = 0, 0
         for i, lt in enumerate(ler_csv("lotes.csv"), start=2):
             try:
@@ -163,7 +254,7 @@ def importar_tudo():
                     mapas["empresa_gln"].get(limpar(lt.get("gln_produtor"))),
                     limpar(lt.get("data_producao")),
                     limpar(lt.get("data_validade")),
-                    to_int(lt.get("quantidade")),
+                    to_float(lt.get("quantidade")),
                     limpar(lt.get("pais_origem")),
                     "disponivel",
                 ))
@@ -177,12 +268,8 @@ def importar_tudo():
 
         mapas = carregar_mapas(cur)
 
-        # 6. Garantir utilizador válido
-        cur.execute("SELECT TOP 1 id_utilizador FROM dbo.UTILIZADOR ORDER BY id_utilizador")
-        row_user = cur.fetchone()
-        if not row_user:
-            raise RuntimeError("Não existe nenhum utilizador em dbo.UTILIZADOR! Insere um primeiro no SSMS.")
-        id_utilizador = row_user[0]
+        cur.execute("SELECT TOP 1 id_utilizador FROM dbo.UTILIZADOR WHERE perfil = 'administrador' ORDER BY id_utilizador")
+        id_utilizador = cur.fetchone()[0]
 
         # 7. EVENTO / BLOCOLEDGER via sp_RegistarEventoComBloco
         eventos = ler_csv("eventos.csv")
@@ -195,7 +282,6 @@ def importar_tudo():
             ordem = to_int(ev.get("ordem"))
             gln_ent = limpar(ev.get("gln_entidade"))
 
-            # Prioridade à loja quando o GLN existe tanto em LOJA como em EMPRESA
             id_loja = mapas["loja_gln"].get(gln_ent)
             id_emp = None if id_loja is not None else mapas["empresa_gln"].get(gln_ent)
 
@@ -209,7 +295,7 @@ def importar_tudo():
                         @id_lote = ?, @ordem = ?, @id_empresa = ?, @id_loja = ?,
                         @id_utilizador = ?, @id_evento_corrigido = ?, @tipo_evento = ?,
                         @data_hora = ?, @localizacao = ?, @latitude = ?, @longitude = ?,
-                        @temperatura = ?, @observacoes = ?,
+                        @temperatura = ?, @observacoes = ?, @origem = ?, @destino = ?,
                         @novo_id_evento = @out_ev OUTPUT, @novo_id_bloco = @out_bl OUTPUT;
                     SELECT @out_ev, @out_bl;
                 """, (
@@ -218,6 +304,7 @@ def importar_tudo():
                     limpar(ev.get("localizacao")), to_float(ev.get("latitude")),
                     to_float(ev.get("longitude")), to_float(ev.get("temperatura")),
                     limpar(ev.get("observacoes")),
+                    limpar(ev.get("origem")), limpar(ev.get("destino")),
                 ))
                 res = cur.fetchone()
                 if res and res[0] is not None:
@@ -230,7 +317,12 @@ def importar_tudo():
         conn.commit()
         print(f"[OK] EVENTO/BLOCOLEDGER: {ins} inseridos, {err} erros.")
 
-        # 8. VENDA
+        # 8. DOCUMENTOS INICIAIS (>= 12 registos, RNF06)
+        ins_docs = povoar_documentos_iniciais(cur)
+        conn.commit()
+        print(f"[OK] DOCUMENTO: {ins_docs} inseridos.")
+
+        # 9. VENDA (usa to_float para preservar decimais)
         ins, err = 0, 0
         for i, v in enumerate(ler_csv("vendas.csv"), start=2):
             try:
@@ -241,7 +333,7 @@ def importar_tudo():
                     mapas["loja_codigo"].get(limpar(v.get("codigo_loja"))),
                     mapas["lote_codigo"].get(limpar(v.get("codigo_lote"))),
                     limpar(v.get("data_hora")),
-                    to_int(v.get("quantidade")),
+                    to_float(v.get("quantidade")),
                     to_float(v.get("preco_unitario")),
                 ))
                 ins += 1
@@ -251,6 +343,20 @@ def importar_tudo():
                     print(f"  [FALHA] vendas.csv linha {i}: {e}")
         conn.commit()
         print(f"[OK] VENDA: {ins} inseridos, {err} erros.")
+
+        # 10. Alertas periódicos + Validação inicial de todas as cadeias (povoa AUDITORIAVALIDACAO >= 14)
+        cur.execute("EXEC dbo.sp_GerarAlertas")
+        conn.commit()
+        cur.execute("EXEC dbo.sp_ValidarTodasCadeias ?", (id_utilizador,))
+        validacoes = cur.fetchall()
+        conn.commit()
+        validas = sum(1 for r in validacoes if r[3] == "valida")
+        print(f"[OK] AUDITORIAVALIDACAO: {len(validacoes)} cadeias validadas ({validas} válidas).")
+
+        print("\nContas de teste criadas (password: 1234):")
+        cur.execute("SELECT username, perfil FROM dbo.UTILIZADOR ORDER BY perfil, username")
+        for uname, perf in cur.fetchall():
+            print(f"  - {uname:18s} ({perf})")
 
     print("\nTudo importado com sucesso!")
 
