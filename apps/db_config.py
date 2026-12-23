@@ -8,11 +8,12 @@ DB_CONFIG = {
     "database": "RastreabilidadeBD",
 }
 
-PERFIL_TO_SQL_USER = {
-    "administrador": "usr_admin",
-    "operador": "usr_operador",
-    "gestor_loja": "usr_gestor_loja",
-    "consumidor": "usr_consumidor",
+SQL_LOGINS = {
+    "administrador": ("login_admin", "Admin#2026"),
+    "operador": ("login_operador", "Oper#2026"),
+    "gestor_loja": ("login_gestor", "Gestor#2026"),
+    "consumidor": ("login_consumidor", "Cons#2026"),
+    "auth": ("login_auth", "Auth#2026"),
 }
 
 
@@ -27,11 +28,13 @@ def hash_bytes(data: bytes) -> str:
 
 
 @contextmanager
-def get_connection(perfil: str = None, trusted: bool = True, username: str = None, password: str = None):
+def get_connection(perfil: str = None, trusted: bool = False):
     """
     Context manager de ligação ao SQL Server.
-    Quando `perfil` é indicado, aplica EXECUTE AS USER para impor os privilégios
-    mínimos da role correspondente (RNF03) e executa REVERT ao fechar.
+    - Quando `trusted=True`, liga com Windows Authentication (usado apenas na
+      importação inicial de CSV e na demonstração DBA de fraude).
+    - Caso contrário, liga diretamente com o Login SQL de privilégios mínimos
+      do respetivo perfil (sem EXECUTE AS / REVERT).
     """
     if trusted:
         conn_str = (
@@ -42,37 +45,29 @@ def get_connection(perfil: str = None, trusted: bool = True, username: str = Non
             "TrustServerCertificate=yes;"
         )
     else:
+        if perfil not in SQL_LOGINS:
+            raise ValueError(f"Perfil SQL inválido: {perfil}")
+        uid, pwd = SQL_LOGINS[perfil]
         conn_str = (
             f"DRIVER={DB_CONFIG['driver']};"
             f"SERVER={DB_CONFIG['server']};"
             f"DATABASE={DB_CONFIG['database']};"
-            f"UID={username};"
-            f"PWD={password};"
+            f"UID={uid};"
+            f"PWD={pwd};"
             "TrustServerCertificate=yes;"
         )
 
     conn = pyodbc.connect(conn_str)
-    impersonated = False
     try:
-        if trusted and perfil in PERFIL_TO_SQL_USER:
-            sql_user = PERFIL_TO_SQL_USER[perfil]
-            cur = conn.cursor()
-            cur.execute(f"EXECUTE AS USER = '{sql_user}'")
-            cur.close()
-            impersonated = True
         yield conn
     finally:
-        if impersonated:
-            try:
-                cur = conn.cursor()
-                cur.execute("REVERT")
-                cur.close()
-            except Exception:
-                pass
         conn.close()
 
 
 if __name__ == "__main__":
     print("Drivers disponíveis:", pyodbc.drivers())
-    with get_connection() as conn:
-        print("Ligado com sucesso à RastreabilidadeBD!")
+    with get_connection(trusted=True) as conn:
+        print("Ligado com sucesso (Windows Auth) à RastreabilidadeBD!")
+    for perf in SQL_LOGINS:
+        with get_connection(perfil=perf) as conn:
+            print(f"Ligado com sucesso como perfil '{perf}'!")

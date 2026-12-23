@@ -1,6 +1,5 @@
 import csv
 import os
-from datetime import datetime
 from db_config import get_connection, hash_password, hash_bytes
 
 PASTA_DADOS = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "dados")
@@ -151,7 +150,7 @@ def povoar_documentos_iniciais(cur):
 def importar_tudo():
     print(f"A ler CSVs da pasta: {PASTA_DADOS}\n")
 
-    with get_connection() as conn:
+    with get_connection(trusted=True) as conn:
         cur = conn.cursor()
 
         # 1. PRODUTO
@@ -240,7 +239,7 @@ def importar_tudo():
         conn.commit()
         print(f"[OK] CERTIFICACAO: {ins} inseridos, {err} erros.")
 
-        # 6. LOTE (usa to_float para preservar casas decimais de DECIMAL(10,3))
+        # 6. LOTE
         ins, err = 0, 0
         for i, lt in enumerate(ler_csv("lotes.csv"), start=2):
             try:
@@ -322,7 +321,7 @@ def importar_tudo():
         conn.commit()
         print(f"[OK] DOCUMENTO: {ins_docs} inseridos.")
 
-        # 9. VENDA (usa to_float para preservar decimais)
+        # 9. VENDA (eventos 'Venda' históricos já vieram no eventos.csv)
         ins, err = 0, 0
         for i, v in enumerate(ler_csv("vendas.csv"), start=2):
             try:
@@ -344,7 +343,7 @@ def importar_tudo():
         conn.commit()
         print(f"[OK] VENDA: {ins} inseridos, {err} erros.")
 
-        # 10. Alertas periódicos + Validação inicial de todas as cadeias (povoa AUDITORIAVALIDACAO >= 14)
+        # 10. Alertas periódicos + Validação inicial de todas as cadeias
         cur.execute("EXEC dbo.sp_GerarAlertas")
         conn.commit()
         cur.execute("EXEC dbo.sp_ValidarTodasCadeias ?", (id_utilizador,))

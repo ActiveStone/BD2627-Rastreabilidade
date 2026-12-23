@@ -63,6 +63,9 @@ GO
 
 /* =========================================================================
    3. SP: Registar Evento e Selar Bloco no BookLedger (transação única)
+   - Valida pertença à empresa/loja (operador e gestor_loja)
+   - Valida correção apenas sobre eventos da própria empresa
+   - Impede data do evento anterior à data de produção do lote
    ========================================================================= */
 CREATE OR ALTER PROCEDURE dbo.sp_RegistarEventoComBloco
     @id_lote INT,
@@ -90,17 +93,41 @@ BEGIN
     IF @data_hora IS NULL
         SET @data_hora = SYSDATETIME();
 
+    -- Validar permissões por entidade do utilizador
+    DECLARE @u_perfil VARCHAR(20), @u_emp INT, @u_loja INT;
+    SELECT @u_perfil = perfil, @u_emp = id_empresa, @u_loja = id_loja
+    FROM dbo.UTILIZADOR
+    WHERE id_utilizador = @id_utilizador;
+
+    IF @u_perfil = 'operador' AND (@id_empresa IS NULL OR @id_empresa <> @u_emp OR @id_loja IS NOT NULL)
+        THROW 50001, 'Operador so pode registar eventos em nome da sua propria empresa.', 1;
+
+    IF @u_perfil = 'operador' AND @tipo_evento = 'Correcao'
+       AND NOT EXISTS (SELECT 1 FROM dbo.EVENTO WHERE id_evento = @id_evento_corrigido AND id_empresa = @u_emp)
+        THROW 50002, 'Operador so pode corrigir eventos da sua propria empresa.', 1;
+
+    IF @u_perfil = 'gestor_loja' AND (@id_loja IS NULL OR @id_loja <> @u_loja OR @id_empresa IS NOT NULL)
+        THROW 50003, 'Gestor de loja so pode registar eventos em nome da sua propria loja.', 1;
+
+    IF EXISTS (SELECT 1 FROM dbo.LOTE WHERE id_lote = @id_lote AND CAST(@data_hora AS DATE) < data_producao)
+        THROW 50004, 'A data do evento nao pode ser anterior a data de producao do lote.', 1;
+
     DECLARE @id_entidade INT = COALESCE(@id_empresa, @id_loja);
     DECLARE @hash_anterior CHAR(64);
     DECLARE @hash_actual CHAR(64);
     DECLARE @nonce BIGINT;
+    DECLARE @iniciou_tran BIT = 0;
 
     BEGIN TRY
-        BEGIN TRANSACTION;
+        IF @@TRANCOUNT = 0
+        BEGIN
+            BEGIN TRANSACTION;
+            SET @iniciou_tran = 1;
+        END;
 
         IF @ordem IS NULL
             SELECT @ordem = ISNULL(MAX(ordem), 0) + 1
-            FROM dbo.EVENTO
+            FROM dbo.EVENTO WITH (UPDLOCK, HOLDLOCK)
             WHERE id_lote = @id_lote;
 
         INSERT INTO dbo.EVENTO (
@@ -116,7 +143,7 @@ BEGIN
 
         SET @novo_id_evento = SCOPE_IDENTITY();
 
-        -- Último bloco do lote (com bloqueio para evitar dois eventos no mesmo hash)
+        -- Último bloco do lote (com bloqueio contra inserções simultâneas)
         SELECT TOP 1 @hash_anterior = hash_actual
         FROM dbo.BLOCOLEDGER WITH (UPDLOCK, HOLDLOCK)
         WHERE id_lote = @id_lote
@@ -136,22 +163,25 @@ BEGIN
 
         SET @novo_id_bloco = SCOPE_IDENTITY();
 
-        COMMIT TRANSACTION;
+        IF @iniciou_tran = 1
+            COMMIT TRANSACTION;
     END TRY
     BEGIN CATCH
-        IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION;
+        IF @iniciou_tran = 1 AND @@TRANCOUNT > 0
+            ROLLBACK TRANSACTION;
         THROW;
     END CATCH
 END;
 GO
 
 /* =========================================================================
-   4. SP: Registar Venda (o trigger bloqueia recolha e excesso de stock;
-      esta SP regista a venda e marca o lote como 'esgotado' se chegar a 0)
+   4. SP: Registar Venda (valida recolha, validade, receção e stock via trigger,
+      sela o evento 'Venda' no BookLedger e marca o lote como 'esgotado' se = 0)
    ========================================================================= */
 CREATE OR ALTER PROCEDURE dbo.sp_RegistarVenda
     @id_loja INT,
     @id_lote INT,
+    @id_utilizador INT,
     @quantidade DECIMAL(10,3),
     @preco_unitario DECIMAL(10,2),
     @data_hora DATETIME2 = NULL,
@@ -164,13 +194,37 @@ BEGIN
     IF @data_hora IS NULL
         SET @data_hora = SYSDATETIME();
 
+    DECLARE @local_loja NVARCHAR(150);
+    SELECT @local_loja = codigo_interno + ' - ' + cidade
+    FROM dbo.LOJA
+    WHERE id_loja = @id_loja;
+
+    DECLARE @ev_id INT, @bl_id INT;
+    DECLARE @obs NVARCHAR(255) = CONCAT(
+        'Venda de ', CAST(@quantidade AS VARCHAR(20)),
+        ' a ', CAST(@preco_unitario AS VARCHAR(20)), ' EUR'
+    );
+
     BEGIN TRY
         BEGIN TRANSACTION;
 
+        -- O trigger trg_Venda_BloquearRecolhido valida recolha, validade, receção e stock
         INSERT INTO dbo.VENDA (id_loja, id_lote, data_hora, quantidade, preco_unitario)
         VALUES (@id_loja, @id_lote, @data_hora, @quantidade, @preco_unitario);
 
         SET @novo_id_venda = SCOPE_IDENTITY();
+
+        -- Selar o evento de Venda no BookLedger na mesma transação
+        EXEC dbo.sp_RegistarEventoComBloco
+            @id_lote = @id_lote,
+            @id_loja = @id_loja,
+            @id_utilizador = @id_utilizador,
+            @tipo_evento = 'Venda',
+            @data_hora = @data_hora,
+            @localizacao = @local_loja,
+            @observacoes = @obs,
+            @novo_id_evento = @ev_id OUTPUT,
+            @novo_id_bloco = @bl_id OUTPUT;
 
         -- Se já foi vendida toda a quantidade inicial, marca o lote como esgotado
         UPDATE dbo.LOTE
@@ -190,6 +244,8 @@ GO
 
 /* =========================================================================
    5. SP: Validar a cadeia de um lote específico
+   - Deteta adulteração de dados (incluindo mudança de lote do evento)
+   - Deteta encadeamento quebrado e eventos sem bloco correspondente (ex.: último bloco apagado)
    ========================================================================= */
 CREATE OR ALTER PROCEDURE dbo.sp_ValidarCadeiaLote
     @id_lote INT,
@@ -201,7 +257,7 @@ BEGIN
     SET NOCOUNT ON;
 
     DECLARE @hash_esperado CHAR(64) = REPLICATE('0', 64);
-    DECLARE @id_bloco INT, @id_evento INT, @tipo_evento VARCHAR(30);
+    DECLARE @id_bloco INT, @id_evento INT, @ev_id_lote INT, @tipo_evento VARCHAR(30);
     DECLARE @id_entidade INT, @localizacao NVARCHAR(150), @data_hora DATETIME2;
     DECLARE @temperatura DECIMAL(5,2), @hash_anterior CHAR(64), @hash_actual CHAR(64);
     DECLARE @nonce BIGINT, @hash_recalculado CHAR(64);
@@ -211,7 +267,7 @@ BEGIN
 
     DECLARE cur_blocos CURSOR LOCAL FAST_FORWARD FOR
         SELECT
-            b.id_bloco, b.id_evento, e.tipo_evento,
+            b.id_bloco, b.id_evento, e.id_lote, e.tipo_evento,
             COALESCE(e.id_empresa, e.id_loja), e.localizacao,
             e.data_hora, e.temperatura, b.hash_anterior, b.hash_actual, b.valor_aleatorio
         FROM dbo.BLOCOLEDGER b
@@ -221,11 +277,20 @@ BEGIN
 
     OPEN cur_blocos;
     FETCH NEXT FROM cur_blocos INTO
-        @id_bloco, @id_evento, @tipo_evento, @id_entidade,
+        @id_bloco, @id_evento, @ev_id_lote, @tipo_evento, @id_entidade,
         @localizacao, @data_hora, @temperatura, @hash_anterior, @hash_actual, @nonce;
 
     WHILE @@FETCH_STATUS = 0
     BEGIN
+        -- Verificar se o evento foi movido para outro lote
+        IF @ev_id_lote <> @id_lote
+        BEGIN
+            SET @resultado = 'cadeia_comprometida';
+            SET @id_bloco_falha = @id_bloco;
+            BREAK;
+        END;
+
+        -- Verificar encadeamento de hashes
         IF @hash_anterior <> @hash_esperado
         BEGIN
             SET @resultado = 'encadeamento_quebrado';
@@ -233,8 +298,9 @@ BEGIN
             BREAK;
         END;
 
+        -- Recalcular hash usando o id_lote atual do evento
         SET @hash_recalculado = dbo.fn_CalcularHashBloco(
-            @id_lote, @id_evento, @tipo_evento, @id_entidade,
+            @ev_id_lote, @id_evento, @tipo_evento, @id_entidade,
             @localizacao, @data_hora, @temperatura, @hash_anterior, @nonce
         );
 
@@ -248,12 +314,24 @@ BEGIN
         SET @hash_esperado = @hash_actual;
 
         FETCH NEXT FROM cur_blocos INTO
-            @id_bloco, @id_evento, @tipo_evento, @id_entidade,
+            @id_bloco, @id_evento, @ev_id_lote, @tipo_evento, @id_entidade,
             @localizacao, @data_hora, @temperatura, @hash_anterior, @hash_actual, @nonce;
     END;
 
     CLOSE cur_blocos;
     DEALLOCATE cur_blocos;
+
+    -- Verificar se existem eventos deste lote sem bloco correspondente (ex.: último bloco apagado)
+    IF @resultado = 'valida' AND EXISTS (
+        SELECT 1
+        FROM dbo.EVENTO e
+        LEFT JOIN dbo.BLOCOLEDGER b ON b.id_evento = e.id_evento
+        WHERE e.id_lote = @id_lote
+          AND (b.id_bloco IS NULL OR b.id_lote <> e.id_lote)
+    )
+    BEGIN
+        SET @resultado = 'encadeamento_quebrado';
+    END;
 
     INSERT INTO dbo.AUDITORIAVALIDACAO (id_utilizador, id_lote, resultado, id_bloco_falha)
     VALUES (@id_utilizador, @id_lote, @resultado, @id_bloco_falha);

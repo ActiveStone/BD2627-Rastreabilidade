@@ -27,7 +27,11 @@ END;
 GO
 
 /* =========================================================================
-   2. TRIGGER: Bloquear venda de lotes recolhidos ou acima do stock
+   2. TRIGGER: Validação de vendas (RF06)
+      1) Recusar lote recolhido
+      2) Recusar lote fora de validade
+      3) Recusar se a loja não registou receção desse lote
+      4) Recusar quantidade superior ao stock disponível
    ========================================================================= */
 CREATE OR ALTER TRIGGER dbo.trg_Venda_BloquearRecolhido
 ON dbo.VENDA
@@ -36,7 +40,7 @@ AS
 BEGIN
     SET NOCOUNT ON;
 
-    -- Recusar lote recolhido
+    -- 1. Recusar lote recolhido
     IF EXISTS (
         SELECT 1
         FROM inserted i
@@ -49,7 +53,38 @@ BEGIN
         RETURN;
     END;
 
-    -- Recusar venda superior ao stock disponivel
+    -- 2. Recusar lote fora do prazo de validade
+    IF EXISTS (
+        SELECT 1
+        FROM inserted i
+        INNER JOIN dbo.LOTE l ON l.id_lote = i.id_lote
+        WHERE CAST(i.data_hora AS DATE) > l.data_validade
+    )
+    BEGIN
+        RAISERROR('Venda bloqueada: lote fora do prazo de validade.', 16, 1);
+        ROLLBACK TRANSACTION;
+        RETURN;
+    END;
+
+    -- 3. Recusar venda em loja que não recebeu o lote
+    IF EXISTS (
+        SELECT 1
+        FROM inserted i
+        WHERE NOT EXISTS (
+            SELECT 1
+            FROM dbo.EVENTO e
+            WHERE e.id_lote = i.id_lote
+              AND e.id_loja = i.id_loja
+              AND e.tipo_evento = 'Recepcao'
+        )
+    )
+    BEGIN
+        RAISERROR('Venda bloqueada: a loja nao registou a rececao deste lote.', 16, 1);
+        ROLLBACK TRANSACTION;
+        RETURN;
+    END;
+
+    -- 4. Recusar venda superior ao stock disponível
     IF EXISTS (
         SELECT 1
         FROM inserted i
@@ -67,7 +102,7 @@ GO
 /* =========================================================================
    3. TRIGGER: Alertas automáticos ao inserir eventos
       - Recolha: marca lote 'recolhido' e cria alerta crítico (nível 4)
-      - Quebra de frio: temperatura fora de [temp_min, temp_max]
+      - Quebra de frio: mais de 30 minutos consecutivos fora de [temp_min, temp_max]
       - Atraso > 24h entre eventos de produto perecível
    ========================================================================= */
 CREATE OR ALTER TRIGGER dbo.trg_Evento_AlertasAutomaticos
@@ -93,24 +128,42 @@ BEGIN
     FROM inserted i
     WHERE i.tipo_evento = 'Recolha';
 
-    -- B) Quebra da cadeia de frio
+    -- B) Quebra da cadeia de frio (> 30 minutos fora de [temp_min, temp_max])
     INSERT INTO dbo.ALERTA (id_lote, id_evento, prioridade, nivel_gravidade, motivo, estado)
     SELECT
         i.id_lote,
         i.id_evento,
-        CASE WHEN (i.temperatura > p.temp_max + 3 OR i.temperatura < p.temp_min - 3) THEN 'alta' ELSE 'media' END,
-        CASE WHEN (i.temperatura > p.temp_max + 3 OR i.temperatura < p.temp_min - 3)
-             THEN dbo.fn_ClassificarAlerta('alta', 'quebra_frio_grave')
-             ELSE dbo.fn_ClassificarAlerta('media', 'quebra_frio_moderada')
+        'alta',
+        CASE
+            WHEN (i.temperatura > p.temp_max + 3 OR i.temperatura < p.temp_min - 3)
+            THEN dbo.fn_ClassificarAlerta('alta', 'quebra_frio_grave')
+            ELSE dbo.fn_ClassificarAlerta('alta', 'quebra_frio_moderada')
         END,
-        CONCAT('Quebra de frio: ', CAST(i.temperatura AS VARCHAR(10)), ' C (esperado: ',
+        CONCAT('Quebra de frio (>30 min): ', CAST(i.temperatura AS VARCHAR(10)), ' C (esperado: ',
                CAST(p.temp_min AS VARCHAR(10)), ' a ', CAST(p.temp_max AS VARCHAR(10)), ' C)'),
         'activo'
     FROM inserted i
     INNER JOIN dbo.LOTE l ON l.id_lote = i.id_lote
     INNER JOIN dbo.PRODUTO p ON p.id_produto = l.id_produto
     WHERE i.temperatura IS NOT NULL
-      AND (i.temperatura < p.temp_min OR i.temperatura > p.temp_max);
+      AND (i.temperatura < p.temp_min OR i.temperatura > p.temp_max)
+      AND EXISTS (
+          SELECT 1
+          FROM dbo.EVENTO ant
+          WHERE ant.id_lote = i.id_lote
+            AND ant.data_hora < i.data_hora
+            AND ant.temperatura IS NOT NULL
+            AND (ant.temperatura < p.temp_min OR ant.temperatura > p.temp_max)
+            AND DATEDIFF(MINUTE, ant.data_hora, i.data_hora) > 30
+            AND NOT EXISTS (
+                SELECT 1
+                FROM dbo.EVENTO meio
+                WHERE meio.id_lote = i.id_lote
+                  AND meio.data_hora > ant.data_hora
+                  AND meio.data_hora < i.data_hora
+                  AND meio.temperatura BETWEEN p.temp_min AND p.temp_max
+            )
+      );
 
     -- C) Atraso > 24h em produto perecível (prazo <= 30 dias)
     INSERT INTO dbo.ALERTA (id_lote, id_evento, prioridade, nivel_gravidade, motivo, estado)

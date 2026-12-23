@@ -99,7 +99,7 @@ class AppB(tk.Tk):
 
     # ------------------------------------------------------------------ TAB 1
     def _construir_tab_venda(self):
-        frm = ttk.LabelFrame(self.tab_venda, text="Registar Venda (RF06 / Teste 6)", padding=12)
+        frm = ttk.LabelFrame(self.tab_venda, text="Registar Venda (sela evento Venda no BookLedger - RF06 / Teste 6)", padding=12)
         frm.pack(fill="x", pady=(0, 10))
 
         ttk.Label(frm, text="Lote:").grid(row=0, column=0, sticky="w", pady=5, padx=6)
@@ -334,16 +334,16 @@ class AppB(tk.Tk):
                     """
                     DECLARE @out_v INT;
                     EXEC dbo.sp_RegistarVenda
-                        @id_loja = ?, @id_lote = ?, @quantidade = ?,
+                        @id_loja = ?, @id_lote = ?, @id_utilizador = ?, @quantidade = ?,
                         @preco_unitario = ?, @data_hora = ?, @novo_id_venda = @out_v OUTPUT;
                     SELECT @out_v;
                     """,
-                    (self.id_loja_user, id_lote, qtd, preco, data_hora),
+                    (self.id_loja_user, id_lote, self.id_utilizador, qtd, preco, data_hora),
                 )
                 id_v = cur.fetchone()[0]
                 conn.commit()
 
-            messagebox.showinfo("Sucesso", f"Venda #{id_v} registada com sucesso!")
+            messagebox.showinfo("Sucesso", f"Venda #{id_v} registada e selada no BookLedger com sucesso!")
             self._recarregar_tudo()
         except Exception as e:
             messagebox.showerror("Venda Bloqueada / Erro", str(e))
@@ -404,7 +404,7 @@ if __name__ == "__main__":
     user = pedir_login(
         "App B - Gestão de Loja",
         perfis_permitidos=("gestor_loja",),
-        dica_credenciais="gestor_lj_001 .. gestor_lj_005 (vê a lista do importar_csv)",
+        dica_credenciais="gestor_lis01, gestor_coi01, gestor_cov01, gestor_vis01, gestor_ave01",
     )
     if user:
         app = AppB(user)

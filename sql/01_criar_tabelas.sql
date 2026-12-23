@@ -165,7 +165,9 @@ CREATE TABLE EVENTO
     CONSTRAINT CK_EVENTO_CORRECAO CHECK (
         (tipo_evento = 'Correcao' AND id_evento_corrigido IS NOT NULL) OR
         (tipo_evento <> 'Correcao' AND id_evento_corrigido IS NULL)
-    )
+    ),
+    CONSTRAINT CK_EVENTO_LAT CHECK (latitude IS NULL OR (latitude BETWEEN -90 AND 90)),
+    CONSTRAINT CK_EVENTO_LON CHECK (longitude IS NULL OR (longitude BETWEEN -180 AND 180))
 );
 
 CREATE TABLE DOCUMENTO

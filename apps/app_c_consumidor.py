@@ -24,8 +24,7 @@ class AppC(tk.Tk):
         self.geometry("1160x740")
         self.minsize(960, 600)
 
-        # Estado para reposição na demonstração de fraude
-        self.fraude_backup = None  # (id_evento, temp_original, codigo_lote)
+        self.fraude_backup = None
         self.empresas_map = {}
         self.lojas_map = {}
 
@@ -89,7 +88,6 @@ class AppC(tk.Tk):
         self.lbl_info_lote = ttk.Label(self.tab_rastreio, text="", foreground="#374151")
         self.lbl_info_lote.pack(anchor="w", pady=(0, 4))
 
-        # Histórico cronológico
         frame_hist = ttk.LabelFrame(self.tab_rastreio, text="Linha Cronológica da Cadeia (vw_RastreabilidadeLote)", padding=6)
         frame_hist.pack(fill="both", expand=True, pady=(0, 6))
 
@@ -113,7 +111,6 @@ class AppC(tk.Tk):
         self.tree_hist.pack(side="left", fill="both", expand=True)
         sy.pack(side="right", fill="y")
 
-        # Painel inferior dividido: Empresas & Certificações + Últimos 5 lotes
         pan_inf = ttk.Frame(self.tab_rastreio)
         pan_inf.pack(fill="x")
 
@@ -515,7 +512,6 @@ class AppC(tk.Tk):
                 cur.execute("SELECT empresa, pais, total_lotes, certificacoes_validas, total_alertas, alertas_graves_criticos, classificacao FROM dbo.vw_ClassificacaoFornecedores ORDER BY alertas_graves_criticos DESC, empresa")
                 self._preencher_treeview(self.tree_forn, cur)
 
-                # Dados para o gráfico de quebras da cadeia de frio ao longo do tempo
                 cur.execute("""
                     SELECT CONVERT(VARCHAR(10), COALESCE(ev.data_hora, a.data_hora_geracao), 120) AS dia,
                            COUNT(*) AS total
@@ -565,8 +561,8 @@ class AppC(tk.Tk):
         try:
             nova_temp = float(self.ent_fr_temp.get().strip().replace(",", "."))
             id_lote = self.fr_lotes[cod]
-            # Simulação DBA (ligação dbo sem impersonação para demonstrar Secção 9)
-            with get_connection(perfil=None) as conn:
+            # Simulação DBA (Windows Auth) para demonstrar Secção 9
+            with get_connection(trusted=True) as conn:
                 cur = conn.cursor()
                 cur.execute("SELECT TOP 1 id_evento, temperatura FROM dbo.EVENTO WHERE id_lote = ? ORDER BY id_evento", (id_lote,))
                 ev = cur.fetchone()
@@ -610,7 +606,7 @@ class AppC(tk.Tk):
             return
         id_ev, temp_orig, cod = self.fraude_backup
         try:
-            with get_connection(perfil=None) as conn:
+            with get_connection(trusted=True) as conn:
                 cur = conn.cursor()
                 cur.execute("DISABLE TRIGGER dbo.trg_Evento_Imutavel ON dbo.EVENTO")
                 cur.execute("UPDATE dbo.EVENTO SET temperatura = ? WHERE id_evento = ?", (temp_orig, id_ev))

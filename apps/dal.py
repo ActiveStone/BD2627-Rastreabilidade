@@ -43,9 +43,9 @@ TIPOS_DOCUMENTO = (
 
 
 def autenticar_utilizador(username: str, password: str, perfis_permitidos=None):
-    """Autentica um utilizador comparando o hash SHA-256 da palavra-passe."""
+    """Autentica um utilizador usando o login SQL dedicado `auth` (só leitura)."""
     pw_hash = hash_password(password)
-    with get_connection() as conn:
+    with get_connection(perfil="auth") as conn:
         cur = conn.cursor()
         cur.execute(
             """

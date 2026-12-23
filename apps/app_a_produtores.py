@@ -33,6 +33,7 @@ class AppA(tk.Tk):
         self.lojas_por_gln = {}
         self.lotes = {}
         self.lotes_por_codigo = {}
+        self.lote_data_prod = {}
         self.eventos_lote_atual = {}
         self.csv_linhas_validas = []
         self.csv_erros = []
@@ -59,14 +60,15 @@ class AppA(tk.Tk):
                 self.lojas_por_gln = {str(gln).strip(): lid for lid, gln in cur.fetchall()}
 
                 cur.execute("""
-                    SELECT l.id_lote, l.codigo_lote, p.nome, l.estado
+                    SELECT l.id_lote, l.codigo_lote, p.nome, l.estado, l.data_producao
                     FROM dbo.LOTE l
                     JOIN dbo.PRODUTO p ON p.id_produto = l.id_produto
                     ORDER BY l.id_lote DESC
                 """)
                 rows_lt = cur.fetchall()
-                self.lotes = {f"{cod} | {nome} [{est}]": lid for lid, cod, nome, est in rows_lt}
-                self.lotes_por_codigo = {str(cod).strip(): lid for lid, cod, _, _ in rows_lt}
+                self.lotes = {f"{cod} | {nome} [{est}]": lid for lid, cod, nome, est, _ in rows_lt}
+                self.lotes_por_codigo = {str(cod).strip(): lid for lid, cod, _, _, _ in rows_lt}
+                self.lote_data_prod = {lid: d_prod for lid, _, _, _, d_prod in rows_lt}
         except Exception as e:
             messagebox.showerror("Erro de Ligação", f"Não foi possível carregar dados da BD:\n{e}")
 
@@ -227,7 +229,6 @@ class AppA(tk.Tk):
             row=4, column=1, sticky="w", pady=12, padx=6
         )
 
-        # Sub-secção de Recolha (sempre via evento selado!)
         frm_rec = ttk.LabelFrame(self.tab_evento, text="Recolha de Lote (Gera Bloco Recolha + Alerta Crítico)", padding=14)
         frm_rec.pack(fill="x")
 
@@ -246,8 +247,7 @@ class AppA(tk.Tk):
 
     # ------------------------------------------------------------------ TAB 3
     def _construir_tab_corr_doc(self):
-        # Correção de evento (RF04 + Teste 5)
-        frm_c = ttk.LabelFrame(self.tab_corr_doc, text="Registar Correção por Novo Bloco (RF04 / Teste 5)", padding=10)
+        frm_c = ttk.LabelFrame(self.tab_corr_doc, text="Registar Correção por Novo Bloco (apenas eventos da minha empresa)", padding=10)
         frm_c.pack(fill="x", pady=(0, 12))
 
         ttk.Label(frm_c, text="Lote:").grid(row=0, column=0, sticky="w", pady=4, padx=6)
@@ -278,7 +278,6 @@ class AppA(tk.Tk):
             row=4, column=1, sticky="w", pady=8, padx=6
         )
 
-        # Associar Documento a Evento (RF04)
         frm_d = ttk.LabelFrame(self.tab_corr_doc, text="Associar Documento a um Evento (RF04)", padding=10)
         frm_d.pack(fill="both", expand=True)
 
@@ -432,12 +431,13 @@ class AppA(tk.Tk):
         try:
             with get_connection(perfil=self.perfil) as conn:
                 cur = conn.cursor()
+                # Apenas eventos registados pela própria empresa do operador
                 cur.execute("""
                     SELECT id_evento, ordem, tipo_evento, data_hora, localizacao, temperatura
                     FROM dbo.EVENTO
-                    WHERE id_lote = ?
+                    WHERE id_lote = ? AND id_empresa = ?
                     ORDER BY id_evento DESC
-                """, (id_lote,))
+                """, (id_lote, self.id_empresa_user))
                 rows = cur.fetchall()
             self.eventos_lote_atual = {
                 f"#{eid} (ord {ord_}) | {tipo} | {str(dh)[:16]} | {loc} | {temp}C": eid
@@ -449,6 +449,9 @@ class AppA(tk.Tk):
             if keys:
                 self.cb_corr_ev.current(0)
                 self.cb_doc_ev.current(0)
+            else:
+                self.cb_corr_ev.set("")
+                self.cb_doc_ev.set("")
         except Exception as e:
             messagebox.showerror("Erro", f"Erro ao carregar eventos do lote:\n{e}")
 
@@ -477,7 +480,6 @@ class AppA(tk.Tk):
                     """)
                 self._preencher_treeview(self.tree_lotes, cur)
 
-                # Alertas com filtros
                 sql_al = """
                     SELECT id_alerta, codigo_lote, produto, prioridade, nivel_gravidade, motivo, data_hora_geracao
                     FROM dbo.vw_AlertasAtivos
@@ -598,6 +600,8 @@ class AppA(tk.Tk):
 
     def _registar_correcao(self):
         try:
+            if not self.cb_corr_ev.get():
+                raise ValueError("Este lote não tem eventos da sua empresa para corrigir.")
             id_lote = self.lotes[self.cb_corr_lote.get()]
             id_ev_errado = self.eventos_lote_atual[self.cb_corr_ev.get()]
             loc = self.ent_corr_loc.get().strip()
@@ -635,6 +639,8 @@ class AppA(tk.Tk):
 
     def _associar_documento(self):
         try:
+            if not self.cb_doc_ev.get():
+                raise ValueError("Este lote não tem eventos da sua empresa para associar documento.")
             id_ev = self.eventos_lote_atual[self.cb_doc_ev.get()]
             tipo_doc = self.cb_doc_tipo.get().split(" - ")[0].strip()
             ref = self.ent_doc_ref.get().strip()
@@ -701,6 +707,8 @@ class AppA(tk.Tk):
             loc = (row.get("localizacao") or "").strip()
             gln_ent = (row.get("gln_entidade") or "").strip()
             temp_s = (row.get("temperatura") or "").strip()
+            lat_s = (row.get("latitude") or "").strip()
+            lon_s = (row.get("longitude") or "").strip()
             obs = (row.get("observacoes") or "").strip() or None
 
             id_lote = self.lotes_por_codigo.get(cod_lote)
@@ -710,7 +718,7 @@ class AppA(tk.Tk):
             if tipo_ev not in TIPOS_EVENTO_VALIDOS:
                 erros.append(f"Tipo inválido ('{tipo_ev}')")
             elif tipo_ev == "Correcao":
-                erros.append("Correções devem ser registadas na aba Correções")
+                erros.append("Correções sem evento corrigido devem ser registadas na aba Correções")
 
             if not loc:
                 erros.append("Localização em falta")
@@ -719,7 +727,9 @@ class AppA(tk.Tk):
                 erros.append("Data/hora em falta")
             else:
                 try:
-                    datetime.fromisoformat(data_h.replace(" ", "T"))
+                    dt_ev = datetime.fromisoformat(data_h.replace(" ", "T"))
+                    if id_lote and dt_ev.date() < self.lote_data_prod[id_lote]:
+                        erros.append(f"Data anterior à produção do lote ({self.lote_data_prod[id_lote]})")
                 except ValueError:
                     erros.append(f"Data/hora inválida ('{data_h}')")
 
@@ -732,10 +742,29 @@ class AppA(tk.Tk):
                 except ValueError:
                     erros.append(f"Temperatura não numérica ('{temp_s}')")
 
+            lat_val, lon_val = None, None
+            if lat_s != "":
+                try:
+                    lat_val = float(lat_s.replace(",", "."))
+                    if not (-90 <= lat_val <= 90):
+                        erros.append(f"Latitude fora de [-90, 90] ({lat_val})")
+                except ValueError:
+                    erros.append(f"Latitude inválida ('{lat_s}')")
+
+            if lon_s != "":
+                try:
+                    lon_val = float(lon_s.replace(",", "."))
+                    if not (-180 <= lon_val <= 180):
+                        erros.append(f"Longitude fora de [-180, 180] ({lon_val})")
+                except ValueError:
+                    erros.append(f"Longitude inválida ('{lon_s}')")
+
             id_loja = self.lojas_por_gln.get(gln_ent) if gln_ent else None
             id_emp = self.empresas_por_gln.get(gln_ent) if (gln_ent and id_loja is None) else None
             if gln_ent and id_loja is None and id_emp is None:
                 erros.append(f"GLN entidade desconhecido ('{gln_ent}')")
+            elif gln_ent and (id_loja is not None or id_emp != self.id_empresa_user):
+                erros.append("GLN pertence a outra empresa/loja")
             if not gln_ent:
                 id_emp = self.id_empresa_user
 
@@ -748,10 +777,12 @@ class AppA(tk.Tk):
                     "linha": idx,
                     "id_lote": id_lote,
                     "id_empresa": id_emp,
-                    "id_loja": id_loja,
+                    "id_loja": None,
                     "tipo_evento": tipo_ev,
                     "data_hora": data_h,
                     "localizacao": loc,
+                    "latitude": lat_val,
+                    "longitude": lon_val,
                     "temperatura": temp_val,
                     "observacoes": obs,
                 })
@@ -777,6 +808,8 @@ class AppA(tk.Tk):
                     tipo_evento=item["tipo_evento"],
                     data_hora=item["data_hora"],
                     localizacao=item["localizacao"],
+                    latitude=item["latitude"],
+                    longitude=item["longitude"],
                     temperatura=item["temperatura"],
                     observacoes=item["observacoes"],
                 )
